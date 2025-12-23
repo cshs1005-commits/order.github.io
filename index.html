@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>穩定版點餐系統</title>
+  <style>
+    :root { --primary: #4caf50; --bg: #f8f9fa; --owner-bg: #e8f5e9; }
+    body { font-family: sans-serif; background: var(--bg); padding: 15px; margin: 0; transition: 0.3s; }
+    body.owner { background: var(--owner-bg); }
+    .container { max-width: 600px; margin: auto; }
+    .card { background: #fff; padding: 15px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); margin-bottom: 15px; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px 5px; border-bottom: 1px solid #eee; text-align: center; }
+    input { width: 90%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; }
+    input:disabled { background: none; border: none; color: #000; opacity: 1; }
+    .btn { padding: 10px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 10px; }
+    .btn-send { background: var(--primary); color: white; }
+    .owner-only { display: none; }
+    .qty-btn { width: 30px; height: 30px; cursor: pointer; border: 1px solid #ddd; background: #fff; }
+  </style>
+</head>
+<body class="customer">
+
+<div class="container">
+  <h1 style="text-align:center;">🍔 點餐系統</h1>
+  <div id="status" style="text-align:center; color:#888; margin-bottom:10px;">正在讀取菜單...</div>
+
+  <div class="card top-bar">
+    <div>座號：<select id="seatSelect"></select></div>
+    <div id="loginArea">
+      <input type="password" id="pwd" placeholder="密碼" style="width:60px;">
+      <button onclick="login()">管理</button>
+    </div>
+    <button class="owner-only" onclick="logout()" style="background:#ffc107; border:none; padding:5px 10px; border-radius:4px;">登出</button>
+  </div>
+
+  <div class="card">
+    <button class="owner-only btn" onclick="addRow()" style="background:#2196F3; color:white; margin-bottom:10px;">➕ 新增品項</button>
+    <button class="owner-only btn" onclick="saveMenu()" style="background:#673ab7; color:white; margin-bottom:10px;">💾 儲存菜單至雲端</button>
+    
+    <table id="menuTable">
+      <thead>
+        <tr><th>餐點</th><th>價格</th><th>數量</th><th class="owner-only">刪</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+
+    <div style="text-align:right; font-size:1.2em; margin:15px 0;">總計：$<span id="totalPrice">0</span></div>
+    <button class="btn btn-send" onclick="sendOrder()">📤 送出訂單</button>
+  </div>
+</div>
+
+<script>
+  const API_URL = 'https://script.google.com/macros/s/AKfycbxVDcNWGoXI1uOo0O0AP7ajPHcqNTfmm0w6OvUQtc5UC2BVff2nH8rmxvCheb5be4k/exec'; 
+  const PWD = '1';
+  let isOwner = false;
+
+  function init() {
+    const sel = document.getElementById('seatSelect');
+    for (let i = 1; i <= 35; i++) sel.options.add(new Option(i + ' 號', i));
+    loadMenu();
+  }
+
+  function loadMenu() {
+    const s = document.createElement('script');
+    s.src = `${API_URL}?action=getMenu&callback=render`;
+    document.body.appendChild(s);
+  }
+
+  window.render = function(data) {
+    const tbody = document.querySelector('#menuTable tbody');
+    tbody.innerHTML = '';
+    data.forEach(item => addRow(item.name, item.price));
+    document.getElementById('status').innerText = '菜單同步完成';
+    updateUI();
+  };
+
+  function addRow(n='', p=0) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><input type="text" value="${n}" class="p-name"></td>
+      <td><input type="number" value="${p}" class="p-price"></td>
+      <td>
+        <button class="qty-btn" onclick="changeQty(this,-1)">-</button>
+        <input type="number" value="0" class="p-qty" style="width:35px; text-align:center;">
+        <button class="qty-btn" onclick="changeQty(this,1)">+</button>
+      </td>
+      <td class="owner-only"><button onclick="this.closest('tr').remove();calc()">❌</button></td>`;
+    document.querySelector('#menuTable tbody').appendChild(tr);
+    calc(); updateUI();
+  }
+
+  function changeQty(btn, d) {
+    const i = btn.parentNode.querySelector('.p-qty');
+    i.value = Math.max(0, parseInt(i.value) + d);
+    calc();
+  }
+
+  function calc() {
+    let t = 0;
+    document.querySelectorAll('#menuTable tbody tr').forEach(r => {
+      t += (+r.querySelector('.p-price').value || 0) * (+r.querySelector('.p-qty').value || 0);
+    });
+    document.getElementById('totalPrice').innerText = t;
+  }
+
+  function login() { if(document.getElementById('pwd').value===PWD){ isOwner=true; updateUI(); } }
+  function logout() { isOwner=false; document.getElementById('pwd').value=''; updateUI(); }
+
+  function updateUI() {
+    document.body.classList.toggle('owner', isOwner);
+    document.getElementById('loginArea').style.display = isOwner ? 'none' : 'block';
+    document.querySelectorAll('.owner-only').forEach(el => el.style.display = isOwner ? 'inline-block' : 'none');
+    document.querySelectorAll('.p-name, .p-price').forEach(i => i.disabled = !isOwner);
+  }
+
+  function saveMenu() {
+    const menu = [];
+    document.querySelectorAll('#menuTable tbody tr').forEach(r => {
+      menu.push({ name: r.querySelector('.p-name').value, price: r.querySelector('.p-price').value });
+    });
+    fetch(API_URL, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ action: 'saveMenu', menu }) });
+    alert('菜單已存至雲端！');
+  }
+
+  function sendOrder() {
+    const items = [];
+    document.querySelectorAll('#menuTable tbody tr').forEach(r => {
+      const q = +r.querySelector('.p-qty').value;
+      if(q > 0) items.push({ name: r.querySelector('.p-name').value, price: r.querySelector('.p-price').value, qty: q });
+    });
+    if(!items.length) return alert('請點餐');
+    fetch(API_URL, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ action: 'saveOrder', seatNo: document.getElementById('seatSelect').value, items, total: document.getElementById('totalPrice').innerText }) });
+    alert('訂單已送出');
+    document.querySelectorAll('.p-qty').forEach(i => i.value = 0); calc();
+  }
+
+  document.addEventListener('input', calc);
+  init();
+</script>
+</body>
+</html>
